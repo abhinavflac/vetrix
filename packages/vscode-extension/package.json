@@ -1,0 +1,190 @@
+{
+  "name": "vetrix",
+  "displayName": "Vetrix",
+  "description": "AI code review that doesn't just trust another AI. Trust scores, risk findings, and explanations for Python code.",
+  "version": "0.1.0",
+  "publisher": "vetrix",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vetrix/vetrix"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["Linters", "Other"],
+  "keywords": ["ai", "code review", "trust score", "security", "copilot"],
+  "activationEvents": [
+    "onLanguage:python"
+  ],
+  "extensionDependencies": [],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "vetrix.analyzeFile",
+        "title": "Vetrix: Analyze File",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "vetrix.analyzeSelection",
+        "title": "Vetrix: Analyze Selection",
+        "icon": "$(search)"
+      },
+      {
+        "command": "vetrix.openPanel",
+        "title": "Vetrix: Open Analysis Panel",
+        "icon": "$(info)"
+      },
+      {
+        "command": "vetrix.clearDiagnostics",
+        "title": "Vetrix: Clear Diagnostics"
+      },
+      {
+        "command": "vetrix.fixWithCopilot",
+        "title": "Vetrix: Fix with Copilot Chat",
+        "icon": "$(copilot)"
+      },
+      {
+        "command": "vetrix.fixInline",
+        "title": "Vetrix: Fix Inline with Copilot",
+        "icon": "$(sparkle)"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "vetrix.analyzeSelection",
+          "when": "editorHasSelection && editorLangId == python",
+          "group": "vetrix"
+        },
+        {
+          "command": "vetrix.analyzeFile",
+          "when": "editorLangId == python",
+          "group": "vetrix"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Vetrix",
+      "properties": {
+        "vetrix.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable or disable Vetrix entirely."
+        },
+        "vetrix.llm.provider": {
+          "type": "string",
+          "enum": ["auto", "openai", "anthropic", "none"],
+          "default": "auto",
+          "description": "LLM provider. 'auto' uses GitHub Copilot (VS Code LM API). Requires Copilot to be installed."
+        },
+        "vetrix.llm.openai.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "OpenAI API key. Used when vetrix.llm.provider is 'openai'."
+        },
+        "vetrix.llm.openai.model": {
+          "type": "string",
+          "default": "gpt-4o",
+          "description": "OpenAI model to use."
+        },
+        "vetrix.llm.anthropic.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Anthropic API key. Used when vetrix.llm.provider is 'anthropic'."
+        },
+        "vetrix.llm.anthropic.model": {
+          "type": "string",
+          "default": "claude-3-5-sonnet-20241022",
+          "description": "Anthropic model to use."
+        },
+        "vetrix.trigger.onSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Analyze Python files automatically on save."
+        },
+        "vetrix.trigger.onChange": {
+          "type": "boolean",
+          "default": true,
+          "description": "Analyze Python files after a period of inactivity while editing."
+        },
+        "vetrix.trigger.onChangeDebounceMs": {
+          "type": "number",
+          "default": 3000,
+          "description": "Debounce delay (ms) for the onChange trigger."
+        },
+        "vetrix.trigger.onOpen": {
+          "type": "boolean",
+          "default": false,
+          "description": "Analyze Python files when they are opened."
+        },
+        "vetrix.backend.autoStart": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically start the vetrix-server Python process."
+        },
+        "vetrix.backend.host": {
+          "type": "string",
+          "default": "http://127.0.0.1:8765",
+          "description": "URL of the Vetrix analysis server."
+        },
+        "vetrix.backend.pythonPath": {
+          "type": "string",
+          "default": "python3",
+          "description": "Path to the Python executable used to launch the analysis server."
+        },
+        "vetrix.ui.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show trust score in the status bar."
+        },
+        "vetrix.ui.showGutterIcons": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show severity icons in the editor gutter."
+        },
+        "vetrix.ui.showCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show trust score CodeLens above functions."
+        },
+        "vetrix.ui.showDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show findings in the Problems panel."
+        },
+        "vetrix.analysis.includeAlternatives": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ask the LLM for alternative implementations."
+        },
+        "vetrix.analysis.minSeverityToShow": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "critical"],
+          "default": "low",
+          "description": "Minimum severity level to show findings for."
+        },
+        "vetrix.history.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Save analysis results to local history."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --minify",
+    "dev": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --sourcemap --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src --ext .ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "esbuild": "^0.21.0",
+    "typescript": "^5.4.0"
+  },
+  "dependencies": {}
+}

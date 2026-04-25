@@ -1,0 +1,56 @@
+# ─── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+.env
+
+# Database
+*.db
+*.sqlite3
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# ─── Node / TypeScript ────────────────────────────────────────────────────────
+node_modules/
+dist/
+out/
+*.vsix
+*.tsbuildinfo
+
+# ─── VS Code ──────────────────────────────────────────────────────────────────
+.vscode/
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# ─── Project-specific ─────────────────────────────────────────────────────────
+# Internal architecture docs — not for public repo yet
+docs/
+
+# Scratch / idea files
+idea.md
+
+# OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Test artifacts
+test_vetrix.py
+*.tmp

@@ -1,0 +1,17 @@
+services:
+  analysis-server:
+    build:
+      context: ./packages/analysis-server
+      dockerfile: Dockerfile
+    ports:
+      - "8765:8765"
+    environment:
+      - VETRIX_HOST=0.0.0.0
+      - VETRIX_PORT=8765
+      - VETRIX_LOG_LEVEL=info
+    volumes:
+      - vetrix_data:/root/.vetrix
+    restart: unless-stopped
+
+volumes:
+  vetrix_data:
