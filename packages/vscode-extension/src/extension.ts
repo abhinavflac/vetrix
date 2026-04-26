@@ -88,35 +88,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       statusBar.setIdle();
     }),
 
-    // Send finding to Copilot Chat panel with pre-filled fix message
-    vscode.commands.registerCommand(
-      "vetrix.fixWithCopilot",
-      async (finding: import("./types").Finding, filename: string, code: string) => {
-        const lines = code.split("\n");
-        const start = Math.max(0, finding.line_start - 3);
-        const end = Math.min(lines.length, finding.line_end + 2);
-        const snippet = lines.slice(start, end).join("\n");
-
-        const message = [
-          `Fix the following security issue in \`${filename}\`:`,
-          ``,
-          `**Issue:** [${finding.rule_id}] ${finding.title} (${finding.severity.toUpperCase()})`,
-          `**Line ${finding.line_start}:** ${finding.description}`,
-          `**Suggested fix:** ${finding.fix_suggestion}`,
-          ``,
-          `\`\`\`python`,
-          snippet,
-          `\`\`\``,
-          ``,
-          `Please rewrite the code to fix this issue and explain what you changed.`,
-        ].join("\n");
-
-        await vscode.commands.executeCommand("workbench.action.chat.open", {
-          query: message,
-        });
-      }
-    ),
-
     // Select the flagged range and open Copilot inline chat
     vscode.commands.registerCommand(
       "vetrix.fixInline",
@@ -130,14 +101,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const endLine = Math.min(document.lineCount - 1, finding.line_end - 1);
         const endChar = document.lineAt(endLine).text.length;
 
-        // Select the flagged code
+        // Select the flagged code so Copilot uses it as context
         editor.selection = new vscode.Selection(startLine, 0, endLine, endChar);
         editor.revealRange(editor.selection);
 
-        // Open Copilot inline chat — it will use the selection as context
-        await vscode.commands.executeCommand("inlineChat.start", {
-          message: `Fix: [${finding.rule_id}] ${finding.title}. ${finding.description}. Suggested fix: ${finding.fix_suggestion}`,
-        });
+        // Open Copilot inline chat on the selected code
+        await vscode.commands.executeCommand("inlineChat.start");
       }
     )
   );

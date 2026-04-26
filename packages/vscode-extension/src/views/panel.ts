@@ -216,6 +216,12 @@ export class AnalysisPanel {
     this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
   }
 
+  static updateIfVisible(result: VetrixResult): void {
+    if (AnalysisPanel.currentPanel) {
+      AnalysisPanel.currentPanel.update(result);
+    }
+  }
+
   static show(result: VetrixResult, extensionUri: vscode.Uri): AnalysisPanel {
     if (AnalysisPanel.currentPanel) {
       AnalysisPanel.currentPanel.panel.reveal(vscode.ViewColumn.Beside);

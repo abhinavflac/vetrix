@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type { VetrixResult } from "../types";
+import type { VetrixResult, AnalyzeResponse } from "./types";
 import { analyzeCode } from "./services/backendClient";
 import { getLLMAnalysis } from "./services/llmService";
 import { getConfig } from "./services/configService";
@@ -26,8 +26,9 @@ export class Orchestrator implements vscode.Disposable {
   private extensionUri: vscode.Uri;
 
   private resultCache = new Map<string, VetrixResult>();
-  /** Line of the last AI-written block per document URI */
   private aiInsertionLines = new Map<string, number>();
+  /** Track in-flight LLM calls per document to avoid duplication */
+  private llmInFlight = new Set<string>();
 
   constructor(options: {
     diagnostics: DiagnosticsProvider;
@@ -53,10 +54,11 @@ export class Orchestrator implements vscode.Disposable {
     this.extensionUri = options.extensionUri;
   }
 
-  /** Called by AIWriteDetector when a big block was inserted */
   recordAIInsert(uri: vscode.Uri, insertionLine: number): void {
     this.aiInsertionLines.set(uri.toString(), insertionLine);
   }
+
+  // ─── Main entry point ────────────────────────────────────────────────────
 
   async analyze(
     document: vscode.TextDocument,
@@ -73,7 +75,7 @@ export class Orchestrator implements vscode.Disposable {
     if (!opts?.silent) this.statusBar.setAnalyzing();
 
     try {
-      // 1. Backend: static analysis + trust score
+      // ── STEP 1: Backend only (~300ms) ─────────────────────────────────
       const backendResponse = await analyzeCode({
         code: document.getText(),
         language: "python",
@@ -84,52 +86,36 @@ export class Orchestrator implements vscode.Disposable {
         },
       });
 
-      // 2. LLM: explanation + alternatives
-      const { explanation, alternatives, provider } = await getLLMAnalysis(
-        document.getText(),
-        backendResponse.findings
-      );
-
-      const result: VetrixResult = {
+      // Build partial result (no LLM yet)
+      const partialResult: VetrixResult = {
         backendResponse,
-        explanation,
-        alternatives,
-        llmProvider: provider as VetrixResult["llmProvider"],
+        explanation: null,
+        alternatives: [],
+        llmProvider: "none",
       };
 
-      // 3. Cache
       const key = document.uri.toString();
-      this.resultCache.set(key, result);
+      this.resultCache.set(key, partialResult);
 
-      // 4. Update all UI components
-      this.diagnostics.update(document, result);
-      this.hover.setFindings(document.uri, backendResponse.findings);
-      this.codeLens.setResult(document.uri, result);
-      this.codeActions.setFindings(document.uri, backendResponse.findings, document.getText());
-      this.statusBar.setResult(result);
-
-      // 5. Inlay hints — pass AI insertion line if present
-      const aiBadgeLine = this.aiInsertionLines.get(key);
-      this.inlayHints.setResult(document.uri, result, aiBadgeLine);
-      this.aiInsertionLines.delete(key); // badge shown once
-
-      // 6. Decorations on active/visible editor
-      const editor = vscode.window.visibleTextEditors.find(
-        (e) => e.document.uri.toString() === key
-      );
-      if (editor && config.ui.showGutterIcons) {
-        this.decorations.update(editor, backendResponse.findings);
-      }
+      // ── STEP 2: Update ALL UI immediately with backend data ───────────
+      this.applyToUI(document, partialResult, key);
 
       this.outputChannel.appendLine(
-        `[Vetrix] ${document.fileName.split("/").pop()} — ` +
+        `[Vetrix] ⚡ Backend done: ${document.fileName.split("/").pop()} — ` +
           `score=${backendResponse.trust_score.overall} ` +
           `findings=${backendResponse.findings.length} ` +
-          `llm=${provider} ` +
           `${backendResponse.metadata.duration_ms}ms`
       );
 
-      return result;
+      // ── STEP 3: LLM in background — doesn't block UI ─────────────────
+      if (!this.llmInFlight.has(key)) {
+        this.llmInFlight.add(key);
+        this.runLLMInBackground(document, backendResponse, key, partialResult).catch(
+          (err) => this.outputChannel.appendLine(`[Vetrix] LLM error: ${err}`)
+        );
+      }
+
+      return partialResult;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.outputChannel.appendLine(`[Vetrix] Error: ${msg}`);
@@ -137,6 +123,77 @@ export class Orchestrator implements vscode.Disposable {
       return null;
     }
   }
+
+  // ─── Apply backend result to all UI providers ────────────────────────────
+
+  private applyToUI(
+    document: vscode.TextDocument,
+    result: VetrixResult,
+    key: string
+  ): void {
+    const config = getConfig();
+    const { findings } = result.backendResponse;
+
+    this.diagnostics.update(document, result);
+    this.hover.setFindings(document.uri, findings);
+    this.codeLens.setResult(document.uri, result);
+    this.codeActions.setFindings(document.uri, findings, document.getText());
+    this.statusBar.setResult(result);
+
+    const aiBadgeLine = this.aiInsertionLines.get(key);
+    this.inlayHints.setResult(document.uri, result, aiBadgeLine);
+    this.aiInsertionLines.delete(key);
+
+    const editor = vscode.window.visibleTextEditors.find(
+      (e) => e.document.uri.toString() === key
+    );
+    if (editor && config.ui.showGutterIcons) {
+      this.decorations.update(editor, findings);
+    }
+  }
+
+  // ─── LLM runs async — updates panel when done ────────────────────────────
+
+  private async runLLMInBackground(
+    document: vscode.TextDocument,
+    backendResponse: AnalyzeResponse,
+    key: string,
+    partialResult: VetrixResult
+  ): Promise<void> {
+    try {
+      const { explanation, alternatives, provider } = await getLLMAnalysis(
+        document.getText(),
+        backendResponse.findings
+      );
+
+      // Only update if document hasn't changed under us
+      if (!this.resultCache.has(key)) return;
+
+      const fullResult: VetrixResult = {
+        ...partialResult,
+        explanation,
+        alternatives,
+        llmProvider: provider as VetrixResult["llmProvider"],
+      };
+
+      this.resultCache.set(key, fullResult);
+
+      // Update inlay hints and panel with LLM data
+      this.inlayHints.setResult(document.uri, fullResult);
+      this.codeLens.setResult(document.uri, fullResult);
+
+      // If panel is open, refresh it
+      AnalysisPanel.updateIfVisible(fullResult);
+
+      this.outputChannel.appendLine(
+        `[Vetrix] 🧠 LLM done: provider=${provider}`
+      );
+    } finally {
+      this.llmInFlight.delete(key);
+    }
+  }
+
+  // ─── Panel ───────────────────────────────────────────────────────────────
 
   openPanel(uri?: vscode.Uri): void {
     const key =
@@ -161,6 +218,7 @@ export class Orchestrator implements vscode.Disposable {
     const key = uri.toString();
     this.resultCache.delete(key);
     this.aiInsertionLines.delete(key);
+    this.llmInFlight.delete(key);
     this.diagnostics.clear(uri);
     this.hover.clearFindings(uri);
     this.codeLens.clearResult(uri);

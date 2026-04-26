@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,27 @@ from vetrix_server.models.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+CACHE_TTL_SECONDS = 300  # 5 minutes
+
+
+async def get_cached_analysis(
+    db: AsyncSession, code_hash: str
+) -> AnalysisRecord | None:
+    """
+    Return a recent analysis for this exact code hash, if one exists.
+    Avoids re-running Bandit on unchanged code.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=CACHE_TTL_SECONDS)
+    result = await db.execute(
+        select(AnalysisRecord)
+        .where(AnalysisRecord.code_hash == code_hash)
+        .where(AnalysisRecord.analyzed_at > cutoff)
+        .order_by(AnalysisRecord.analyzed_at.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
 
 
 async def save_analysis(
